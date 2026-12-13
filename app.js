@@ -84,6 +84,14 @@ function render() {
     : ui.tab === 'report' ? viewReport()
       : ui.tab === 'records' ? viewRecords() : viewMe();
   document.getElementById('app').innerHTML = banners() + v;
+  const strip = document.getElementById('wkstrip');
+  if (strip) {
+    const on = strip.querySelector('.on');
+    if (on) {
+      const a = on.getBoundingClientRect(), s = strip.getBoundingClientRect();
+      if (a.left < s.left || a.right > s.right) strip.scrollLeft += a.left - s.left - 12;
+    }
+  }
 }
 function banners() {
   let h = '';
@@ -127,19 +135,28 @@ const MODS = [['vocab', '词汇'], ['listening', '听力'], ['reading', '阅读'
 function taskListHTML(t) {
   const list = t.morning.concat(t.evening);
   if (!list.length) return '<div class="empty">这一天不在 8 周计划内。</div>';
-  const half = (arr, title) => arr.length ? `<div class="muted" style="margin:10px 0 2px;font-weight:650">${title}</div>` +
-    arr.map(x => `<div class="task ${x.done ? 'done' : ''}"><span class="dot">✓</span>
-      <span class="nm">${esc(x.name)}${x.tag ? ' <span class="pill n" style="font-size:10px">' + x.tag + '</span>' : ''}</span>
-      <span class="tm">${esc(x.time || '')}</span></div>`).join('') : '';
+  const row = x => `<button class="task ${x.done ? 'done' : ''}" data-act="jump" data-mod="${x.mod}">
+    <span class="dot">✓</span>
+    <span class="nm">${esc(x.name)}${x.tag ? ' <span class="pill n" style="font-size:10px">' + x.tag + '</span>' : ''}</span>
+    <span class="tm">${esc(x.time || '')}</span></button>`;
+  const half = (arr, title) => arr.length
+    ? `<div class="muted" style="margin:12px 0 2px;font-weight:650">${title}</div>` + arr.map(row).join('')
+    : '';
   return (t.weekend ? '<div class="empty" style="margin-bottom:4px">周末轻量学习，可自主选择完成，不计入工作日完成率。</div>' : '') +
     half(t.morning, '早晨') + half(t.evening, '晚上');
 }
-function progHTML(p) {
+
+/* 今日完成度为主，本周进度压成格底小字——两个网格合一 */
+function progHTML(d) {
+  const p = EJ.progress(state, d);
+  const w = EJ.weekOf(d, state.start);
+  const wk = w ? weekProgress(w) : null;
   return MODS.map(([m, name]) => {
     const v = p[m];
-    const w = v == null ? 0 : Math.round(v * 100);
-    return `<div class="mod"><span>${name}</span><b>${v == null ? '—' : w + '%'}</b>
-      <div class="bar"><i class="${m === 'reading' ? 'g' : m === 'grammar' ? 'a' : ''}" style="width:${w}%"></i></div></div>`;
+    const q = v == null ? 0 : Math.round(v * 100);
+    const ws = wk ? `${wk[m][0]}/${wk[m][1]}` : '—';
+    return `<div class="mod mod-${m}"><span class="mname">${name}</span><b>${v == null ? '—' : q + '%'}</b>
+      <div class="bar"><i style="width:${q}%"></i></div><em>本周 ${ws} 项</em></div>`;
   }).join('');
 }
 
@@ -148,45 +165,32 @@ function viewToday() {
   const w = EJ.weekOf(d, state.start);
   const left = Math.max(0, EJ.WEEKS * 7 - Math.round((EJ.parse(d) - EJ.parse(state.start)) / 864e5));
   const t = EJ.tasks(state, d);
-  const p = EJ.progress(state, d);
   const dt = EJ.parse(d);
-  const wkProg = w ? weekProgress(w) : null;
 
   return `
-  <div class="top">
-    <div>
+  <header class="dayhead">
+    <button class="navbtn" data-act="dprev" aria-label="前一天">‹</button>
+    <div class="daytitle">
       <h1>${dt.getMonth() + 1} 月 ${dt.getDate()} 日 · 周${WK[dt.getDay()]}</h1>
-      <div class="sub">${w ? `距离第一阶段结束还有 ${left} 天` : '这一天不在 8 周计划内'}</div>
+      <div class="sub">${w ? `第 ${w} 周 / 共 ${EJ.WEEKS} 周 · 还有 ${left} 天` : '这一天不在 8 周计划内'}</div>
+      <input type="date" class="datepick" data-act="dset" value="${d}" min="${state.start}" max="${EJ.addDays(state.start, 55)}" aria-label="选择日期">
     </div>
-    <div class="weekbadge"><b>${w ? '第' + w + '周' : '—'}</b><span>共 8 周</span></div>
-  </div>
+    <button class="navbtn" data-act="dnext" aria-label="后一天">›</button>
+  </header>
 
   <div class="card">
-    <div class="row">
-      <button class="gho" style="width:auto;padding:8px 12px" data-act="dprev">‹</button>
-      <input type="date" data-act="dset" value="${d}" min="${state.start}" max="${EJ.addDays(state.start, 55)}">
-      <button class="gho" style="width:auto;padding:8px 12px" data-act="dnext">›</button>
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">今日完成度</h2>
+      <span class="pill ${dayHasRecord(d) ? 'g' : 'n'}">${dayHasRecord(d) ? '本日已记录' : '本日暂无记录'}</span>
     </div>
-    ${w ? `<div class="hr"></div><div class="row" style="justify-content:space-between">
-        <span class="muted">本周各项完成（周一至周五）</span>
-        <span class="pill ${dayHasRecord(d) ? 'g' : 'n'}">${dayHasRecord(d) ? '本日已记录' : '本日暂无记录'}</span>
-      </div>
-      <div class="mods" style="margin-top:8px">${MODS.map(([m, name]) => {
-        const a = wkProg[m], q = a[1] ? Math.round(a[0] / a[1] * 100) : 0;
-        return `<div class="mod"><span>${name}</span><b>${a[0]}<span style="font-size:12px"> / ${a[1]} 项</span></b>
-          <div class="bar"><i class="g" style="width:${q}%"></i></div></div>`;
-      }).join('')}</div>` : ''}
+    <div class="mods" id="live-prog">${progHTML(d)}</div>
+    <div class="muted" style="margin-top:10px">按实际记录自动计算，不单独打卡。</div>
   </div>
 
   <div class="card">
     <h2>今日任务</h2>
     <div id="live-tasks">${taskListHTML(t)}</div>
-  </div>
-
-  <div class="card">
-    <h2>今日完成度</h2>
-    <div class="mods" id="live-prog">${progHTML(p)}</div>
-    <div class="muted" style="margin-top:8px">按实际记录自动计算，不单独打卡。</div>
+    <div class="muted" style="margin-top:10px">点任意一条，跳到对应的记录卡片。</div>
   </div>
 
   ${vocabCard(d, w)}
@@ -200,9 +204,9 @@ function viewToday() {
 function vocabCard(d, w) {
   const v = state.vocab[d] || {};
   const target = w ? EJ.newWordTarget(state, w) : 15;
-  return `<div class="card" data-type="vocab" data-date="${d}">
+  return `<div class="card" id="rec-vocab" data-type="vocab" data-date="${d}">
     <div class="row" style="justify-content:space-between;margin-bottom:10px">
-      <h2 style="margin:0">词汇</h2><span class="pill">今日新增目标 ${target}</span>
+      <h2 class="mhead mod-vocab" style="margin:0">词汇</h2><span class="pill">今日新增目标 ${target}</span>
     </div>
     <div class="grid2">
       ${FLD('计划复习', NI('planReview', v.planReview, '40'))}
@@ -221,9 +225,9 @@ function vocabCard(d, w) {
 function listeningCard(d) {
   const rs = state.listening.filter(r => r.date === d);
   const titles = EJ.uniq(state.listening.map(r => r.title));
-  return `<div class="card">
+  return `<div class="card" id="rec-listening">
     <div class="row" style="justify-content:space-between;margin-bottom:4px">
-      <h2 style="margin:0">听力</h2>
+      <h2 class="mhead mod-listening" style="margin:0">听力</h2>
       <button class="gho" style="width:auto;padding:7px 12px;font-size:13px" data-act="add" data-kind="listening">+ 一条</button>
     </div>
     <datalist id="ep-titles">${titles.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
@@ -253,9 +257,9 @@ function listeningForm(r, titles) {
 function readingCard(d) {
   const rs = state.reading.filter(r => r.date === d);
   const titles = EJ.uniq(state.reading.map(r => r.title));
-  return `<div class="card">
+  return `<div class="card" id="rec-reading">
     <div class="row" style="justify-content:space-between;margin-bottom:4px">
-      <h2 style="margin:0">阅读</h2>
+      <h2 class="mhead mod-reading" style="margin:0">阅读</h2>
       <button class="gho" style="width:auto;padding:7px 12px;font-size:13px" data-act="add" data-kind="reading">+ 一条</button>
     </div>
     <datalist id="ar-titles">${titles.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
@@ -291,9 +295,9 @@ function readingForm(r) {
 function grammarCard(d, w) {
   const g = state.grammar[d] || {};
   const topic = w ? EJ.GTOPICS[w - 1] : '';
-  return `<div class="card" data-type="grammar" data-date="${d}">
+  return `<div class="card" id="rec-grammar" data-type="grammar" data-date="${d}">
     <div class="row" style="justify-content:space-between;margin-bottom:10px">
-      <h2 style="margin:0">语法</h2>${topic ? `<span class="pill">本周：${esc(topic)}</span>` : ''}
+      <h2 class="mhead mod-grammar" style="margin:0">语法</h2>${topic ? `<span class="pill">本周：${esc(topic)}</span>` : ''}
     </div>
     ${FLD('学习主题', TI('topic', g.topic || topic, topic))}
     <div class="grid2">
@@ -309,98 +313,123 @@ function grammarCard(d, w) {
 function currentWeek() { return EJ.weekOf(clampDate(EJ.todayStr()), state.start) || 1; }
 
 /* ── 周报 ── */
-function weekPicker() {
+function weekStrip() {
   const cur = currentWeek();
-  return `<div class="card" style="padding:10px"><div class="row wrap" style="gap:6px">
-    ${Array.from({ length: 8 }, (_, i) => i + 1).map(w => `<button class="gho" style="width:auto;padding:7px 11px;font-size:13px;${w === ui.week ? 'background:var(--blue);color:#fff;border-color:var(--blue)' : ''}" data-act="wk" data-w="${w}">第${w}周${w === cur ? ' ·' : ''}</button>`).join('')}
-  </div></div>`;
+  return `<div class="wkstrip" id="wkstrip">${Array.from({ length: 8 }, (_, i) => i + 1).map(w =>
+    `<button class="${w === ui.week ? 'on' : ''}" data-act="wk" data-w="${w}">第${w}周${w === cur ? ' ·' : ''}</button>`).join('')}</div>`;
 }
 
-function testCard(w) {
-  const t = EJ.testsOf(state, w);
+function testForm(r) {
+  const t = r.evidence.tests;
   const box = (kind, total, label) => {
-    const r = t[kind] || {};
-    return `<div class="recform" data-type="tests" data-week="${w}" data-testkind="${kind}">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px">
-        <b style="font-size:14px">${label}</b>
+    const row = t[kind] || {};
+    return `<div class="recform" data-type="tests" data-week="${r.week}" data-testkind="${kind}">
+      <div class="row" style="justify-content:space-between;margin-bottom:9px">
+        <b style="font-size:14.5px">${label}</b>
         <span class="pill ${t[kind] ? 'g' : 'n'}">${t[kind] ? '已记录' : '未记录'}</span>
       </div>
       <div class="grid2">
-        ${FLD('得分', NI('score', r.score, '0'))}
-        ${FLD('总分', NI('total', r.total == null ? total : r.total, String(total)))}
+        ${FLD('得分', NI('score', row.score, '0'))}
+        ${FLD('总分', NI('total', row.total == null ? total : row.total, String(total)))}
       </div>
-      ${CK('usedHelp', r.usedHelp, '作答时使用了文本或翻译')}
+      ${CK('usedHelp', row.usedHelp, '作答时使用了文本或翻译')}
     </div>`;
   };
-  return `<div class="card">
-    <h2>固定测试题 · 第 ${w} 周</h2>
-    <div class="muted" style="margin-bottom:6px">阅读 5 题（主旨 1、细节 3、推断 1），听力 3 题（主题 1、关键信息 1、观点 1）。题目答案自己录入和自己判分。</div>
+  return `<details class="tsec">
+    <summary>录入本周固定测试题</summary>
+    <div class="muted" style="margin:10px 0 2px">阅读 5 题（主旨 1、细节 3、推断 1），听力 3 题（主题 1、关键信息 1、观点 1）。题目和答案自己出、自己判。</div>
     ${box('reading', 5, '阅读周测')}
     ${box('listening', 3, '听力周测')}
-  </div>`;
+  </details>`;
 }
 
 const kv = (label, value, cls) => `<div class="kv"><span>${label}</span><b class="${cls || ''}">${value}</b></div>`;
 const arrow = (a, b) => (a == null && b == null ? '—' : `${f1(a)} → ${f1(b)}`);
 
-function reportBody(r) {
-  const o = r.overview, m = r.m;
-  const noTest = !r.evidence.hasTest;
-  const overview = [
-    kv('学习记录天数', `${o.activeDays} / 7 天`),
-    kv('词汇 新增 / 复习', `${o.vocab.doneNew} / ${o.vocab.doneReview} 个`),
-    kv('复习任务完成率', pctf(o.vocab.reviewRate)),
-    kv('七日抽查正确率', `${pctf(o.vocab.checkRate)}（${o.vocab.correct}/${o.vocab.sample}）`),
-    kv('听力 次数 / 总时长', `${o.listening.sessions} 次 / ${o.listening.minutes} 分钟`),
-    kv('听力 节目数 / 完整复述', `${o.listening.titles.length} 集 / ${o.listening.retold} 次`),
-    kv('听力 平均理解自评', f1(o.listening.level) + ' / 5'),
-    kv('阅读次数', o.reading.sessions + ' 次'),
-    kv('阅读 词数 / 速度', `${o.reading.words} 词 / ${o.reading.wpm == null ? '—' : o.reading.wpm + ' WPM'}`),
-    kv('阅读 平均理解自评', f1(o.reading.level) + ' / 5'),
-    kv('平均单次查词', o.reading.lookupAvg == null ? '—' : o.reading.lookupAvg + ' 次'),
-    kv('语法 句子数 / 主干正确率', `${o.grammar.sentences} 句 / ${pctf(o.grammar.trunkRate)}`),
-    kv('出现复习积压的天数', `${o.vocab.backlogDays} 天`)
-  ].join('');
+const sumLine = rows => rows.map(([k, v]) => `<span class="si">${k} <b>${v}</b></span>`).join('');
 
-  const change = r.change.map(c => {
-    const arrow = c.dir === 'up' ? '↑' : c.dir === 'down' ? '↓' : '';
+function overviewCard(r) {
+  const o = r.overview;
+  const hero = [
+    [`${o.activeDays}/7`, '学习天数'],
+    [String(o.vocab.doneNew), '新增词汇'],
+    [String(o.reading.sessions), '阅读次数']
+  ].map(([v, k]) => `<div class="hitem"><b>${v}</b><span>${k}</span></div>`).join('');
+
+  const mods = [
+    ['vocab', '词汇', [['复习完成率', pctf(o.vocab.reviewRate)], ['七日抽查', pctf(o.vocab.checkRate)], ['积压', o.vocab.backlogDays + ' 天']]],
+    ['listening', '听力', [['次数', o.listening.sessions + ' 次'], ['时长', o.listening.minutes + ' 分钟'], ['节目', o.listening.titles.length + ' 集'], ['可复述', o.listening.retold + ' 次'], ['平均理解', f1(o.listening.level) + ' / 5']]],
+    ['reading', '阅读', [['词数', o.reading.words + ' 词'], ['速度', o.reading.wpm == null ? '—' : o.reading.wpm + ' WPM'], ['平均理解', f1(o.reading.level) + ' / 5'], ['单次查词', o.reading.lookupAvg == null ? '—' : o.reading.lookupAvg + ' 次']]],
+    ['grammar', '语法', [['句子数', o.grammar.sentences + ' 句'], ['主干正确率', pctf(o.grammar.trunkRate)]]]
+  ].map(([mod, name, rows]) => `<div class="mcard">
+      <h3 class="mhead mod-${mod}">${name}</h3>
+      <div class="sum">${sumLine(rows)}</div>
+    </div>`).join('');
+
+  return `<div class="card">
+    <h2>① 本周记录概览</h2>
+    <div class="hero-row">${hero}</div>
+    <div class="hr"></div>
+    <div class="mgrid">${mods}</div>
+    <div class="muted" style="margin-top:12px">只写事实，不做评价。</div>
+  </div>`;
+}
+
+function abilityCard(r) {
+  const deltaOf = c => {
     const cls = c.good === null ? 'flat' : c.good ? 'up' : 'down';
-    return `<div class="kv"><span>${c.k}<span class="muted" style="display:block;font-size:11.5px">${c.hint}</span></span>
-      <b>${c.now} <span class="delta ${cls}">${c.delta == null ? '' : arrow + c.delta}</span></b></div>`;
-  }).join('');
+    const arr = c.dir === 'up' ? '↑' : c.dir === 'down' ? '↓' : '';
+    return `<i class="delta ${cls}">${c.delta == null ? '' : arr + c.delta}</i>`;
+  };
+  const bars = r.change.filter(c => c.bar).map(c => `<div class="cmp mod-${c.mod}">
+      <div class="cmph"><span>${c.k}</span><b>${c.now} ${deltaOf(c)}</b></div>
+      <div class="cmpt"><i class="f" style="width:${c.pct}%"></i>${c.basePct == null ? '' : `<i class="g" style="left:${c.basePct}%"></i>`}</div>
+      <div class="cmps">${c.hint}</div>
+    </div>`).join('');
+  const rest = r.change.filter(c => !c.bar).map(c => `<span class="si">${c.k} <b>${c.now}</b> ${deltaOf(c)}</span>`).join('');
 
-  const ev = [];
-  if (r.evidence.tests.reading) ev.push(kv('阅读周测得分', `${r.evidence.tests.reading.score} / ${r.evidence.tests.reading.total}${r.evidence.tests.reading.usedHelp ? '（用了文本/翻译）' : ''}`));
-  if (r.evidence.tests.listening) ev.push(kv('听力周测得分', `${r.evidence.tests.listening.score} / ${r.evidence.tests.listening.total}${r.evidence.tests.listening.usedHelp ? '（用了文本/翻译）' : ''}`));
-  if (r.evidence.retold.length) ev.push(kv('能独立复述的节目', esc(r.evidence.retold.join('、'))));
-  if (r.evidence.intensiveCount) ev.push(kv('完成精读的次数', `${r.evidence.intensiveCount} 次`));
-
-  return `
-  <div class="card"><div class="sec"><h3>① 本周记录概览 · 只写事实</h3><div class="kv"><span>周期</span><b>${r.range[0]} ~ ${r.range[1]}</b></div>${overview}</div></div>
-
-  <div class="card"><div class="sec"><h3>② 能力变化 ${r.week === 1 ? '· 第 1 周为基线' : '· 与第 1 周对比'}</h3>
+  return `<div class="card">
+    <h2>② 能力变化 ${r.week === 1 ? '· 第 1 周为基线' : '· 与第 1 周对比'}</h2>
     ${r.week === 1 ? '<div class="empty">第 1 周是基线，从第 2 周开始显示变化量。</div>' : ''}
-    ${change}
-    <div class="muted" style="margin-top:8px">阅读速度必须和理解评分一起看，单看速度变快不构成进步。</div>
-  </div></div>
+    ${bars}
+    <div class="muted" style="margin-top:10px">灰色竖线是第 1 周的位置，实色条是本周。</div>
+    <div class="hr"></div>
+    <div class="sum">${rest}</div>
+    <div class="muted" style="margin-top:12px">阅读速度必须和理解评分一起看，单看速度变快不构成进步。</div>
+  </div>`;
+}
 
-  <div class="card"><div class="sec"><h3>③ 证据</h3>
-    ${noTest ? '<div class="empty">本周无测试数据，不出能力结论。</div>' : ev.join('')}
-    ${r.evidence.retold.length ? '' : '<div class="muted" style="margin-top:6px">本周没有「独立理解并复述」的记录。</div>'}
-  </div></div>
+function evidenceList(r) {
+  if (!r.evidence.hasTest) return '<div class="empty">本周无测试数据，不出能力结论。</div>';
+  const t = r.evidence.tests;
+  const rows = [];
+  if (t.reading) rows.push(`<span class="si">阅读周测 <b>${t.reading.score} / ${t.reading.total}</b></span>${t.reading.usedHelp ? ' <span class="muted">（用了文本/翻译）</span>' : ''}`);
+  if (t.listening) rows.push(`<span class="si">听力周测 <b>${t.listening.score} / ${t.listening.total}</b></span>${t.listening.usedHelp ? ' <span class="muted">（用了文本/翻译）</span>' : ''}`);
+  if (r.evidence.retold.length) rows.push(`<span class="si">可独立复述 <b>${esc(r.evidence.retold.join('、'))}</b></span>`);
+  if (r.evidence.intensiveCount) rows.push(`<span class="si">完成精读 <b>${r.evidence.intensiveCount} 次</b></span>`);
+  return `<div class="sum stack">${rows.join('')}</div>` +
+    (r.evidence.retold.length ? '' : '<div class="muted" style="margin-top:9px">本周没有「独立理解并复述」的记录。</div>');
+}
 
-  <div class="card"><div class="sec"><h3>④ 下周建议</h3>
-    ${kv('最明显的薄弱环节', esc(r.advice.weak))}
-    ${kv('一条可执行调整', esc(r.advice.act))}
-    <div class="muted" style="margin-top:8px">由固定规则与历史数据生成，不调用 AI，也不根据自填文字判定「已掌握」。</div>
-  </div></div>`;
+function evidenceCard(r) {
+  return `<div class="card"><h2>③ 证据</h2><div id="ev-list">${evidenceList(r)}</div>${testForm(r)}</div>`;
+}
+
+function adviceCard(r) {
+  return `<div class="card"><h2>④ 下周建议</h2>
+    <div class="sum">最明显的薄弱环节 <b>${esc(r.advice.weak)}</b></div>
+    <div class="sum" style="margin-top:10px">一条可执行调整 <b>${esc(r.advice.act)}</b></div>
+    <div class="muted" style="margin-top:12px">由固定规则与历史数据生成，不调用 AI，也不根据自填文字判定「已掌握」。</div>
+  </div>`;
 }
 
 function viewReport() {
-  return `<h1 style="margin-bottom:12px">周报</h1>
-  ${weekPicker()}
-  <div id="report-body">${reportBody(EJ.report(state, ui.week))}</div>
-  ${testCard(ui.week)}
+  const r = EJ.report(state, ui.week);
+  return `<div class="pagehead"><h1>周报</h1><div class="sub">${r.range[0]} ~ ${r.range[1].slice(5)}</div></div>
+  ${weekStrip()}
+  <div id="report-body">${overviewCard(r)}${abilityCard(r)}</div>
+  ${evidenceCard(r)}
+  ${adviceCard(r)}
   <div style="height:8px"></div>`;
 }
 
@@ -427,14 +456,18 @@ function viewRecords() {
   const ls = state.listening.filter(r => EJ.weekOf(r.date, state.start) === w);
   const rs = state.reading.filter(r => EJ.weekOf(r.date, state.start) === w);
   const t = EJ.testsOf(state, w);
-  const rowOf = (r, kind) => `<div class="rec"><div class="t">${esc(r.title || '(未填标题)')}</div>
-    <div class="m"><span>${r.date}</span>${kind === 'l' ? `<span>${r.minutes || 0} 分钟</span><span>理解 ${r.level || '—'}</span>` : `<span>${r.words || 0} 词</span><span>${r.minutes || 0} 分钟</span><span>理解 ${r.level || '—'}</span><span>${esc(r.difficulty || '')}</span>`}<span class="pill n" style="margin-left:auto" data-act="pick" data-d="${r.date}">编辑</span></div></div>`;
+  const rowOf = (r, kind) => `<div class="rec"><div class="row" style="align-items:flex-start;gap:12px">
+    <div class="grow"><div class="t">${esc(r.title || '(未填标题)')}</div>
+      <div class="m"><span>${r.date}</span>${kind === 'l' ? `<span>${r.minutes || 0} 分钟</span><span>理解 ${r.level || '—'}</span>` : `<span>${r.words || 0} 词</span><span>${r.minutes || 0} 分钟</span><span>理解 ${r.level || '—'}</span><span>${esc(r.difficulty || '')}</span>`}</div>
+    </div>
+    <span class="pill n" style="flex:none" data-act="pick" data-d="${r.date}">编辑</span>
+  </div></div>`;
 
   const assess = EJ.assessment(state);
   const cnt = [assess.vocab.ok, assess.listening.ok, assess.reading.ok].filter(Boolean).length;
 
   return `<h1 style="margin-bottom:12px">记录</h1>
-  ${weekPicker()}
+  ${weekStrip()}
   <div class="card">
     <h2>第 ${w} 周记录</h2>
     <div class="muted" style="margin-bottom:4px">听力 ${ls.length} 条 · 阅读 ${rs.length} 条 · 测试 ${(t.reading ? 1 : 0) + (t.listening ? 1 : 0)}/2</div>
@@ -591,9 +624,21 @@ function refreshLive() {
   const lt = document.getElementById('live-tasks');
   if (lt) lt.innerHTML = taskListHTML(EJ.tasks(state, ui.date));
   const lp = document.getElementById('live-prog');
-  if (lp) lp.innerHTML = progHTML(EJ.progress(state, ui.date));
+  if (lp) lp.innerHTML = progHTML(ui.date);
+
+  // 只重写照这里列的容器，测试题输入框在 #ev-list 外面，重绘不会丢焦点
   const rb = document.getElementById('report-body');
-  if (rb) rb.innerHTML = reportBody(EJ.report(state, ui.week));
+  const ev = document.getElementById('ev-list');
+  if (rb || ev) {
+    const r = EJ.report(state, ui.week);
+    if (rb) rb.innerHTML = overviewCard(r) + abilityCard(r);
+    if (ev) ev.innerHTML = evidenceList(r);
+  }
+  document.querySelectorAll('[data-testkind]').forEach(el => {
+    const has = state.tests.some(t => t.week === +el.dataset.week && t.kind === el.dataset.testkind);
+    const pill = el.querySelector('.pill');
+    if (pill) { pill.className = 'pill ' + (has ? 'g' : 'n'); pill.textContent = has ? '已记录' : '未记录'; }
+  });
 }
 
 document.getElementById('app').addEventListener('input', e => {
@@ -622,6 +667,15 @@ document.getElementById('app').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
+  if (act === 'jump') {
+    const el = document.getElementById('rec-' + b.dataset.mod);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1000);
+    }
+    return;
+  }
   if (act === 'add') {
     const kind = b.dataset.kind;
     if (kind === 'listening') state.listening.push({ id: EJ.uid(), date: ui.date, kind: 'podcast', show: 'All Ears English', title: '', minutes: '', blind: false, script: false, level: null, hardest: '', expressions: '', canRetell: false, note: '' });

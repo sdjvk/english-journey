@@ -217,15 +217,23 @@ const EJ = (function () {
     const mi = n => n + ' 分钟';
 
     const change = [
-      { k: '听力理解评分', ...cmp(m.listening.level, b.listening.level, f1, true), hint: '自评 1—5 级，仅作趋势' },
-      { k: '听力周测得分', ...cmp(scoreOf(m.tests.listening), scoreOf(b.tests.listening), s2, true), hint: '固定测试题，硬证据' },
-      { k: '阅读理解评分', ...cmp(m.reading.level, b.reading.level, f1, true), hint: '自评 1—5 级，仅作趋势' },
-      { k: '阅读周测得分', ...cmp(scoreOf(m.tests.reading), scoreOf(b.tests.reading), s2, true), hint: '固定测试题，硬证据' },
-      { k: '阅读速度 WPM', ...cmp(m.reading.wpm, b.reading.wpm, n => n + ' 词/分', true), hint: '必须与理解评分一起看' },
-      { k: '中文翻译依赖率', ...cmp(m.reading.translationRate, b.reading.translationRate, pct, false), hint: '越低越好' },
-      { k: '词汇七日抽查正确率', ...cmp(m.vocab.checkRate, b.vocab.checkRate, pct, true), hint: '抽查样本 ' + m.vocab.sample + ' 个' },
-      { k: '语法主干正确率', ...cmp(m.grammar.trunkRate, b.grammar.trunkRate, pct, true), hint: '按句统计' }
-    ];
+      { k: '听力自评', mod: 'listening', bar: true, max: 5, now: m.listening.level, prev: b.listening.level, fmt: f1, hint: '自评 1—5 级，仅作趋势' },
+      { k: '听力周测', mod: 'listening', bar: true, max: 1, now: scoreOf(m.tests.listening), prev: scoreOf(b.tests.listening), fmt: s2, hint: '固定测试题，硬证据' },
+      { k: '阅读自评', mod: 'reading', bar: true, max: 5, now: m.reading.level, prev: b.reading.level, fmt: f1, hint: '自评 1—5 级，仅作趋势' },
+      { k: '阅读周测', mod: 'reading', bar: true, max: 1, now: scoreOf(m.tests.reading), prev: scoreOf(b.tests.reading), fmt: s2, hint: '固定测试题，硬证据' },
+      { k: '阅读速度 WPM', now: m.reading.wpm, prev: b.reading.wpm, fmt: n => n + ' 词/分', hint: '必须与理解评分一起看' },
+      { k: '中文翻译依赖率', now: m.reading.translationRate, prev: b.reading.translationRate, fmt: pct, higherBetter: false, hint: '越低越好' },
+      { k: '词汇七日抽查正确率', now: m.vocab.checkRate, prev: b.vocab.checkRate, fmt: pct, hint: '抽查样本 ' + m.vocab.sample + ' 个' },
+      { k: '语法主干正确率', now: m.grammar.trunkRate, prev: b.grammar.trunkRate, fmt: pct, hint: '按句统计' }
+    ].map(x => {
+      const c = cmp(x.now, x.prev, x.fmt, x.higherBetter !== false);
+      const frac = v => Math.round(Math.max(0, Math.min(1, v / x.max)) * 100);
+      return Object.assign(c, {
+        k: x.k, mod: x.mod || null, bar: !!x.bar, hint: x.hint,
+        pct: x.bar && x.now != null ? frac(x.now) : null,
+        basePct: x.bar && week > 1 && x.prev != null ? frac(x.prev) : null
+      });
+    });
 
     const evidence = {
       tests: m.tests,

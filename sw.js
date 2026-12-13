@@ -1,5 +1,5 @@
 /* 离线壳：仅缓存应用自身文件，缓存优先、失败回落首页。数据始终在 localStorage，不经过这里。 */
-const CACHE = 'ej-v2';
+const CACHE = 'ej-v3';
 const FILES = ['./', './index.html', './styles.css', './app.js', './logic.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
